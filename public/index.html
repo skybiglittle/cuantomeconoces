@@ -18,7 +18,11 @@ h1{font-size:30px;line-height:1.15;margin:8px 0 4px;background:linear-gradient(9
 .filters button{flex:1;min-height:44px;padding:8px 10px;border-radius:14px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:17px;cursor:pointer;letter-spacing:1px}
 .filters button:hover{border-color:var(--ac)}
 .filters button[aria-pressed="true"]{border-color:transparent;background:linear-gradient(90deg,var(--ac),var(--ac2));color:#fff}
-.filters button:focus-visible,.unlock button:focus-visible,.unlock input:focus-visible{outline:3px solid var(--ac2);outline-offset:2px}
+.filters button:focus-visible,.unlock button:focus-visible,.unlock input:focus-visible,.search input:focus-visible{outline:3px solid var(--ac2);outline-offset:2px}
+.search{margin:0 0 14px}
+.search input{width:100%;min-height:44px;padding:9px 14px;border-radius:14px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:16px;-webkit-appearance:none;appearance:none}
+.search input::placeholder{color:var(--mut)}
+.search input:focus{border-color:var(--ac)}
 a.it{display:block;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px 18px;margin:10px 0;color:var(--tx);text-decoration:none}
 a.it:hover,a.it:active{border-color:var(--ac)}
 a.it b{display:block;font-size:18px}
@@ -42,6 +46,9 @@ a.it small{color:var(--mut)}
     <button type="button" data-n="4" aria-pressed="false">☆☆☆☆</button>
     <button type="button" data-n="5" aria-pressed="false">TEST☆☆☆☆☆</button>
   </div>
+  <div class="search" id="searchbox">
+    <input id="q" type="search" placeholder="Buscar por título o nombre de archivo…" aria-label="Buscar por título o nombre de archivo" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </div>
   <div id="list"></div>
   <form class="unlock" id="form" autocomplete="off">
     <input id="code" type="password" inputmode="numeric" maxlength="8" placeholder="Código" aria-label="Código">
@@ -58,6 +65,7 @@ a.it small{color:var(--mut)}
   var form=document.getElementById('form'),input=document.getElementById('code');
   var relock=document.getElementById('relock'),hide=document.getElementById('hide');
   var filt=document.getElementById('filters');
+  var search=document.getElementById('q'),searchbox=document.getElementById('searchbox');
   var items=[],all=false,lvl=1;
   try{all=sessionStorage.getItem(KEY)==='1'}catch(e){}
   try{var s=parseInt(sessionStorage.getItem(LKEY),10);if(s>=1&&s<=5)lvl=s}catch(e){}
@@ -67,10 +75,26 @@ a.it small{color:var(--mut)}
     var h=decodeURIComponent(href),p=location.pathname;
     return h===p||h.replace(/\.html?$/,'')===p||(p==='/'&&h==='/index.html');
   }
+  // minúsculas y sin tildes, para que "camion" encuentre "Camión"
+  function norm(t){
+    return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  }
+  function matches(g,terms){
+    if(!terms.length)return true;
+    var hay=norm(g.title)+' '+norm(decodeURIComponent(g.href));
+    for(var i=0;i<terms.length;i++){if(hay.indexOf(terms[i])===-1)return false}
+    return true;
+  }
+  function msg(text){
+    var p=document.createElement('p');p.className='msg';p.textContent=text;
+    list.appendChild(p);
+  }
   function render(){
-    var q=new Array(lvl+1).join('☆');
+    var star=new Array(lvl+1).join('☆');
+    var raw=search.value.trim();
+    var terms=norm(raw).split(/\s+/).filter(Boolean);
     var shown=items.filter(function(g){
-      return !here(g.href)&&(all||stars(g.title)===lvl);
+      return !here(g.href)&&(all||stars(g.title)===lvl)&&matches(g,terms);
     });
     list.innerHTML='';
     form.hidden=all;relock.hidden=!all;filt.hidden=all;
@@ -79,10 +103,14 @@ a.it small{color:var(--mut)}
     });
     if(!shown.length){
       sub.textContent='';
-      list.innerHTML='<p class="msg">'+(all?'No hay más archivos .html en public.':'No hay ninguna página con '+q+' en el título.')+'</p>';
+      if(raw){
+        msg(all?'Nada coincide con «'+raw+'».':'Nada coincide con «'+raw+'» en las páginas con '+star+'.');
+      }else{
+        msg(all?'No hay más archivos .html en public.':'No hay ninguna página con '+star+' en el título.');
+      }
       return;
     }
-    sub.textContent=shown.length+' página'+(shown.length>1?'s':'')+(all?' en public':' con '+q);
+    sub.textContent=shown.length+' página'+(shown.length>1?'s':'')+(all?' en public':' con '+star)+(raw?' que coinciden con «'+raw+'»':'');
     shown.forEach(function(g){
       var a=document.createElement('a'),b=document.createElement('b'),s=document.createElement('small');
       a.className='it';a.href=g.href;
@@ -102,6 +130,10 @@ a.it small{color:var(--mut)}
     try{sessionStorage.setItem(LKEY,String(lvl))}catch(e){}
     render();
   });
+  search.addEventListener('input',render);
+  search.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&search.value){search.value='';render()}
+  });
   form.addEventListener('submit',function(e){
     e.preventDefault();
     if(input.value.trim()===CODE){input.value='';input.classList.remove('bad');setAll(true)}
@@ -116,7 +148,7 @@ a.it small{color:var(--mut)}
     items=data;render();
   }).catch(function(){
     sub.textContent='';
-    form.hidden=true;relock.hidden=true;filt.hidden=true;
+    form.hidden=true;relock.hidden=true;filt.hidden=true;searchbox.hidden=true;
     list.innerHTML='<p class="msg">No se pudo cargar la lista. Comprueba que el servidor está activo.</p>';
   });
 })();

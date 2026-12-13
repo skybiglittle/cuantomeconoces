@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sopa de Bichos</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
+<style>
+:root{--bg:#fff1d6;--ink:#2b1d12;--mut:#7a6650;--card:#fffaf0;--red:#d9482b;--teal:#1f7a6d;--line:#e6cfa5}
+@media (prefers-color-scheme:dark){:root{--bg:#1d1510;--ink:#fff1d6;--mut:#c9b290;--card:#2d2118;--line:#4b3828;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Baloo 2",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#app{max-width:480px;margin:0 auto;padding:14px 14px 36px}
+h1{font-size:2.1rem;margin:2px 0;line-height:1.05}h2{font-size:1.1rem;margin:14px 0 6px}.m{color:var(--mut);margin:6px 0}
+input{width:100%;font:inherit;padding:10px 12px;border:3px solid var(--ink);border-radius:14px;background:var(--card);color:var(--ink);margin:4px 0 8px}
+.btn{display:block;width:100%;margin:8px 0;padding:11px;font:inherit;font-weight:800;border:3px solid var(--ink);border-radius:14px;background:var(--red);color:#fff;cursor:pointer}
+.btn.alt{background:var(--card);color:var(--ink)}.btn.sel{background:var(--teal);color:#fff}.btn:disabled{opacity:.4}
+.top{display:flex;justify-content:space-between;align-items:center;color:var(--mut)}.top b{color:var(--ink);font-size:1.3rem;letter-spacing:.12em}
+.pl{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.pl span{border:3px solid var(--line);border-radius:14px;padding:2px 10px;background:var(--card);font-weight:700;line-height:1.25}
+.pl span.on{border-color:var(--red);background:var(--red);color:#fff}
+.table{display:flex;justify-content:center;gap:16px;margin:10px 0}
+.pile{text-align:center}.pile small{display:block;color:var(--mut);font-weight:700}.pile.act small{color:var(--red)}
+.card{width:76px;height:104px;border:3px solid var(--ink);border-radius:14px;display:grid;place-items:center;position:relative;font-size:2.6rem;margin:0 auto}
+.card.big{width:104px;height:140px;font-size:3.6rem;box-shadow:0 5px 0 var(--ink)}
+.card.empty{border-style:dashed;border-color:var(--line);background:transparent}
+.card.v0{background:#d9b48a;color:#000}.card.v1{background:#9ad9a0}.card.v2{background:#ff8a76}.card.v3{background:#ffb454}
+.cs{position:absolute;bottom:-3px;left:-3px;right:-3px;background:var(--ink);color:#fff;font-size:.62rem;border-radius:0 0 10px 10px;text-align:center;padding:1px 0}
+.pile.act .card{outline:4px solid var(--red);outline-offset:3px}
+.cur{text-align:center;margin:8px 0}
+.bar{height:12px;border:3px solid var(--ink);border-radius:9px;background:var(--card);overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:var(--red);animation:sh linear forwards}
+@keyframes sh{from{width:100%}to{width:0}}
+.ans{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.ans button{font:inherit;font-weight:800;padding:10px 4px;border:3px solid var(--ink);border-radius:14px;background:var(--card);color:var(--ink);font-size:.95rem;cursor:pointer;line-height:1.15}
+.ans button span{display:block;font-size:1.7rem}.ans button:disabled{opacity:.35}
+.msg{min-height:3em;text-align:center;font-weight:700}
+</style></head>
+<body><div id="app"></div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $app=document.getElementById('app'),ME=Math.random().toString(36).slice(2,8);
+let peer,conns=[],hostConn=null,isHost=false,room=null,V=null,S=null,code='',nm='',cd='',err='',last='',ansId=0;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const VEG=['Champiñón','Puerro','Pimiento','Zanahoria'],EM=['🍄','🥬','🌶️','🥕'];
+const say=a=>typeof a==='number'?VEG[a].toLowerCase():a==='slurp'?'¡slurp!':'¡mmm!';
+const nameOf=id=>(V.players.find(p=>p.id===id)||{name:'?'}).name;
+const peerSend=(t,d)=>{try{if(isHost)conns.forEach(c=>{if(c.open)c.send({t,d})});else if(hostConn&&hostConn.open)hostConn.send({t,d})}catch(e){}};
+const genCode=()=>{const L='ABCDEFGHJKMNPQRSTUVWXYZ';let c='';for(let i=0;i<4;i++)c+=L[Math.floor(Math.random()*L.length)];return c};
+
+/* ---- reglas (solo el anfitrión) ---- */
+let H={hands:{},piles:[[],[]],closed:[false,false],active:0,last:null,cur:null,tm:null,tid:0};
+function allowed(card,R,top,last){
+  if(card.c||R.includes(card.v))return[last==='slurp'?'mmm':'slurp'];
+  const F=new Set(R);if(top!==null)F.add(top);if(typeof last==='number')F.add(last);
+  if(!F.has(card.v))return[card.v];
+  const ok=[0,1,2,3].filter(x=>!F.has(x));return ok.length?ok:[0,1,2,3].filter(x=>x!==card.v)}
+function newDeck(){const d=[];for(let v=0;v<4;v++){for(let i=0;i<28;i++)d.push({v,c:false});for(let i=0;i<4;i++)d.push({v,c:true})}
+  for(let i=d.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}return d}
+const nextOf=id=>{const i=S.players.findIndex(p=>p.id===id);return S.players[(i+1)%S.players.length].id};
+function sync(){S.players.forEach(p=>p.n=(H.hands[p.id]||[]).length);S.piles=H.piles.map((p,i)=>({top:p.length?p[p.length-1]:null,closed:H.closed[i]}));S.active=H.active}
+function bc(){V=JSON.parse(JSON.stringify(S));paint();peerSend('state',V)}
+function startGame(){
+  const ids=S.players.map(p=>p.id),d=newDeck(),n=Math.floor(128/ids.length);
+  H={hands:{},piles:[[],[]],closed:[false,false],active:0,last:null,cur:null,tm:null,tid:H.tid};
+  ids.forEach((id,i)=>H.hands[id]=d.slice(i*n,(i+1)*n));
+  S.phase='play';S.winner=null;S.msg='¡Empieza la sopa!';S.next=ids[Math.random()*ids.length|0];schedule()}
+function schedule(){S.turn=null;sync();bc();clearTimeout(H.tm);H.tm=setTimeout(flip,900)}
+function flip(){
+  const pid=S.next,card=H.hands[pid].shift(),act=H.piles[H.active];
+  const R=H.piles.map((p,i)=>H.closed[i]?p[p.length-1].v:null).filter(x=>x!==null);
+  H.cur={card,R,top:act.length?act[act.length-1].v:null,last:H.last,t0:Date.now(),id:++H.tid};
+  S.turn={pid,v:card.v,c:card.c,id:H.cur.id,limit:S.limit};sync();bc();
+  H.tm=setTimeout(()=>resolve('timeout'),S.limit+500)}
+function resolve(ans){
+  clearTimeout(H.tm);const C=H.cur;if(!C)return;H.cur=null;
+  const pid=S.turn.pid,name=nameOf(pid),al=allowed(C.card,C.R,C.top,C.last),ok=ans!=='timeout'&&al.includes(ans);
+  H.piles[H.active].push(C.card);
+  if(ok){H.last=ans;
+    if(C.card.c){H.closed[H.active]=true;H.active=1-H.active}else H.closed[H.active]=false;
+    if(!H.hands[pid].length){S.phase='end';S.winner=pid;S.turn=null;S.msg=name+' se ha quedado sin cartas.';sync();return bc()}
+    S.msg=name+': '+say(ans)+' ✓';S.next=nextOf(pid)}
+  else{const all=H.piles[0].concat(H.piles[1]);H.hands[pid]=H.hands[pid].concat(all);H.piles=[[],[]];H.closed=[false,false];H.active=0;H.last=null;
+    S.msg='Error de '+name+(ans==='timeout'?' (se acabó el tiempo)':' (dijo '+say(ans)+')')+'. Tocaba: '+al.map(say).join(' o ')+'. Recoge '+all.length+' cartas y empieza él.';S.next=pid}
+  schedule()}
+function onAct(m){
+  if(!isHost)return;const d=m.data||{},pid=String(d.pid||'').slice(0,12);
+  if(d.t==='join'){const n=String(d.name||'Jugador').trim().slice(0,14)||'Jugador',p=S.players.find(x=>x.id===pid);
+    if(p)p.name=n;else if(S.phase==='lobby'&&S.players.length<6)S.players.push({id:pid,name:n,n:0});return bc()}
+  if(d.t==='ans'&&S.phase==='play'&&S.turn&&H.cur&&S.turn.pid===pid&&d.id===S.turn.id){
+    const a=d.a;if(!(a==='slurp'||a==='mmm'||(Number.isInteger(a)&&a>=0&&a<4)))return;
+    resolve(Date.now()-H.cur.t0>S.limit+450?'timeout':a)}}
+const act=d=>{d.pid=ME;if(isHost)onAct({data:d});else peerSend('act',d)};
+
+/* ---- conexión ---- */
+function enter(c,host){
+  err='';if(!nm.trim()){err='Escribe tu nombre.';last='';return paint()}
+  if(typeof Peer==='undefined'){err='No se ha podido cargar la conexión. Revisa tu internet.';last='';return paint()}
+  code=c;isHost=host;const id='sopabichos-devir-'+c.toLowerCase();
+  if(host){peer=new Peer(id);
+    peer.on('open',()=>{room=true;S={phase:'lobby',limit:3000,code:c,hostId:ME,msg:'',turn:null,piles:[],active:0,players:[{id:ME,name:nm.trim().slice(0,14),n:0}]};bc();setInterval(bc,4000)});
+    peer.on('connection',cn=>{conns.push(cn);cn.on('data',m=>{if(m&&m.t==='act')onAct({data:m.d})});cn.on('open',()=>bc());cn.on('close',()=>{conns=conns.filter(x=>x!==cn)})});
+    peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();enter(genCode(),true)}else{err='Error de conexión: '+e.type;room=null;last='';paint()}})
+  }else{peer=new Peer();
+    peer.on('open',()=>{room=true;paint();hostConn=peer.connect(id,{reliable:true});
+      hostConn.on('data',m=>{if(m&&m.t==='state'){V=m.d;paint()}});
+      const j=()=>{if(!V||!V.players.find(p=>p.id===ME))peerSend('act',{t:'join',pid:ME,name:nm.trim()})};hostConn.on('open',j);setInterval(j,2500)});
+    peer.on('error',e=>{err=e.type==='peer-unavailable'?'No existe esa sala.':'Error de conexión: '+e.type;room=null;V=null;last='';paint()})}
+  paint()}
+
+/* ---- vistas ---- */
+const card=(c,big)=>c?'<div class="card v'+c.v+(big?' big':'')+'">'+EM[c.v]+(c.c?'<b class="cs">🪳 ¡SLURP!</b>':'')+'</div>':'<div class="card empty'+(big?' big':'')+'"></div>';
+const head=()=>'<div class="top"><span>Sala <b>'+esc(code)+'</b></span><span>'+(V.limit/1000)+' s por turno</span></div>';
+const chips=()=>'<div class="pl">'+V.players.map(p=>'<span class="'+(V.turn&&V.turn.pid===p.id||(!V.turn&&V.next===p.id&&V.phase==='play')?'on':'')+'">'+esc(p.name)+(V.phase==='lobby'?'':' · '+p.n+' 🃏')+'</span>').join('')+'</div>';
+function view(){
+  if(!room)return '<h1>🪳 Sopa de Bichos</h1><p class="m">Juego de reflejos y faroleo: ¡di el ingrediente correcto o sorbe a tiempo!</p><input id="nm" maxlength="14" placeholder="Tu nombre" value="'+esc(nm)+'" autocomplete="off"><button class="btn" data-a="create">Crear sala</button><p class="m" style="text-align:center">o entra en una sala</p><input id="cd" maxlength="4" placeholder="Código de 4 letras" value="'+esc(cd)+'" autocapitalize="characters" autocomplete="off"><button class="btn alt" data-a="join">Entrar</button>'+(err?'<p class="m" style="color:var(--red)">'+esc(err)+'</p>':'');
+  if(!V)return '<h1>Sala '+esc(code)+'</h1><p class="m">Buscando la sala… Comprueba el código.</p>';
+  if(V.phase==='lobby')return head()+'<h2>Jugadores (2 a 6)</h2>'+chips()+(isHost?'<h2>Tiempo para responder</h2><button class="btn alt '+(V.limit===3000?'sel':'')+'" data-a="t3">3 segundos (como en el juego)</button><button class="btn alt '+(V.limit===5000?'sel':'')+'" data-a="t5">5 segundos (más relajado)</button><button class="btn" data-a="go" '+(V.players.length<2?'disabled':'')+'>Empezar</button>'+(V.players.length<2?'<p class="m">Necesitas al menos otro jugador.</p>':''):'<p class="m">Esperando a que el anfitrión empiece.</p>');
+  const piles='<div class="table">'+V.piles.map((p,i)=>'<div class="pile'+(V.active===i?' act':'')+'">'+card(p.top)+'<small>Pila '+(i?'B':'A')+(p.closed?' · cerrada':'')+'</small></div>').join('')+'</div>';
+  if(V.phase==='end')return head()+'<h1>🏆 ¡Gana '+esc(nameOf(V.winner))+'!</h1>'+chips()+piles+'<p class="msg">'+esc(V.msg)+'</p>'+(isHost?'<button class="btn" data-a="go">Otra partida</button>':'<p class="m">El anfitrión puede empezar otra partida.</p>');
+  const t=V.turn,mine=t&&t.pid===ME;
+  let h=head()+chips()+piles;
+  h+='<div class="cur">'+(t?'<p class="m">'+(mine?'¡Tu carta!':esc(nameOf(t.pid))+' juega')+'</p>'+card(t,true)+'<div class="bar"><i style="animation-duration:'+t.limit+'ms"></i></div>':'<p class="m">'+esc(nameOf(V.next))+' va a jugar…</p>'+card(null,true)+'<div class="bar"></div>')+'</div>';
+  h+='<div class="ans">'+VEG.map((v,i)=>'<button data-ans="'+i+'" '+(mine?'':'disabled')+'><span>'+EM[i]+'</span>'+v+'</button>').join('')+'<button data-ans="slurp" '+(mine?'':'disabled')+'><span>🥄</span>¡Slurp!</button><button data-ans="mmm" '+(mine?'':'disabled')+'><span>😋</span>¡Mmm!</button><button disabled><span>🪳</span></button></div>';
+  return h+'<p class="msg">'+esc(V.msg)+'</p><p class="m" style="font-size:.85rem">Di la verdad sobre tu carta, salvo que ese ingrediente esté a la vista o se acabe de decir (entonces, otro). Con una cucaracha a la vista, ¡sorbe!, y alterna ¡slurp! y ¡mmm!</p>'}
+function paint(){const h=view();if(h===last)return;last=h;
+  const ae=document.activeElement,id=ae&&ae.id,ss=ae&&ae.selectionStart;$app.innerHTML=h;
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(ss,ss)}catch(_){}}}}
+
+/* ---- eventos ---- */
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='nm')nm=t.value;else if(t.id==='cd')cd=t.value.toUpperCase().replace(/[^A-Z]/g,'')});
+document.addEventListener('click',e=>{
+  const q=e.target.closest('[data-ans]');
+  if(q&&!q.disabled&&V&&V.turn&&V.turn.pid===ME&&ansId!==V.turn.id){ansId=V.turn.id;const a=q.dataset.ans;act({t:'ans',id:V.turn.id,a:/^\d$/.test(a)?+a:a});return}
+  const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const a=b.dataset.a;
+  if(a==='create')enter(genCode(),true);
+  else if(a==='join'){if(cd.length!==4){err='El código tiene 4 letras.';last='';paint()}else enter(cd,false)}
+  else if(a==='t3'||a==='t5'){S.limit=a==='t3'?3000:5000;bc()}
+  else if(a==='go')startGame()});
+paint();
+</script></body></html>
